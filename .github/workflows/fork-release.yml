@@ -84,7 +84,7 @@ jobs:
           # semver: <upstream>+u<sha upstream>.f<sha fork>
           VERSION="$BASE+u${UPSTREAM_SHA:0:7}.f${FORK_SHA:0:7}"
           TAG="v$VERSION"
-          if gh release view "$TAG" >/dev/null 2>&1; then
+          if gh release view -R "$GITHUB_REPOSITORY" "$TAG" >/dev/null 2>&1; then
             if [ "${{ inputs.force }}" = "true" ]; then
               VERSION="$VERSION.r${GITHUB_RUN_NUMBER}"; TAG="v$VERSION"
             else
@@ -158,4 +158,4 @@ jobs:
           $(cat out/checksums-sha256.txt)
           \`\`\`
           NOTES
-          gh release create "$TAG" out/* --target "$FORK_SHA" --title "$TAG" --notes-file notes.md
+          gh release create -R "$GITHUB_REPOSITORY" "$TAG" out/* --target "$FORK_SHA" --title "$TAG" --notes-file notes.md
