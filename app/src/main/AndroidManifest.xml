@@ -197,6 +197,19 @@
             android:name=".app.TermuxService"
             android:exported="false" />
 
+        <!-- Fork: push do orquestrador (FCM). Nada exportado além do que o Firebase exige. -->
+        <service
+            android:name=".app.orquestrador.OrquestradorMessagingService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+
+        <receiver
+            android:name=".app.orquestrador.OrquestradorReceiver"
+            android:exported="false" />
+
         <service
             android:name=".app.RunCommandService"
             android:exported="true"

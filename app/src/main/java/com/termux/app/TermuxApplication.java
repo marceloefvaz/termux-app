@@ -29,6 +29,9 @@ public class TermuxApplication extends Application {
         // Set crash handler for the app
         TermuxCrashUtils.setDefaultCrashHandler(this);
 
+        // Fork: push do orquestrador (FCM); não faz nada se o build não tiver o Firebase
+        com.termux.app.orquestrador.Orquestrador.iniciar(context);
+
         // Set log config for the app
         setLogConfig(context);
 

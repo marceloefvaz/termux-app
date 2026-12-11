@@ -37,3 +37,6 @@ local.properties
 .swp
 ehthumbs.db
 Thumbs.db
+
+# Fork: gerado no CI a partir do secret GOOGLE_SERVICES_JSON (fora do repositório)
+app/src/main/res/values/orquestrador_firebase.xml

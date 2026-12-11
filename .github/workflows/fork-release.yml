@@ -105,6 +105,23 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - name: Firebase do orquestrador (só no termux-app, secret GOOGLE_SERVICES_JSON)
+        if: env.SKIP != '1'
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          set -euo pipefail
+          if [ -z "$GOOGLE_SERVICES_JSON" ] || [ ! -f .github/scripts/firebase-valores.py ]; then
+            echo "Sem GOOGLE_SERVICES_JSON: build sem push do orquestrador"; exit 0
+          fi
+          printf '%s' "$GOOGLE_SERVICES_JSON" | python3 .github/scripts/firebase-valores.py \
+            > app/src/main/res/values/orquestrador_firebase.xml
+          grep -c '<string name=' app/src/main/res/values/orquestrador_firebase.xml
+
+      - name: Teste de segurança do payload (orquestrador)
+        if: env.SKIP != '1' && hashFiles('app/src/test/java/com/termux/app/orquestrador/*.java') != ''
+        run: ./gradlew --no-daemon :app:testDebugUnitTest --tests 'com.termux.app.orquestrador.*'
+
       - name: Compilar (assembleDebug, debuggable)
         if: env.SKIP != '1'
         run: |

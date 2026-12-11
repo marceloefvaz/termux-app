@@ -38,6 +38,9 @@ android {
 
         implementation project(":terminal-view")
         implementation project(":termux-shared")
+
+        // Fork: push do orquestrador. 24.1.x é a última linha com minSdk 21 (a BoM 34 exige 23).
+        implementation "com.google.firebase:firebase-messaging:24.1.2"
     }
 
     defaultConfig {
