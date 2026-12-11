@@ -130,12 +130,14 @@ jobs:
             OUT="out/${APP}_${TAG}${s}"
             test -f "$IN" || { echo "APK não encontrado: $IN"; ls app/build/outputs/apk/debug; exit 1; }
             "$BT/apksigner" sign --ks "$KS" --ks-pass env:KS_PASS --ks-key-alias "$KEY_ALIAS" --out "$OUT" "$IN"
-            CERT="$("$BT/apksigner" verify --print-certs "$OUT" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')"
+            "$BT/apksigner" verify --verbose --print-certs "$OUT" | tee verify.txt
+            # Todas as linhas de certificado (v1/v2/v3, por faixa de SDK) têm de ser a chave do fork.
+            CERT="$(sed -n 's/.*certificate SHA-256 digest: //p' verify.txt | sort -u)"
             [ "$CERT" = "$EXPECTED_CERT_SHA256" ] || { echo "Certificado inesperado em $OUT: $CERT"; exit 1; }
             "$BT/aapt2" dump badging "$OUT" | grep -q "application-debuggable" || { echo "$OUT não é debuggable"; exit 1; }
             echo "OK $OUT cert=$CERT"
           done
-          rm -f "$KS" out/*.idsig
+          rm -f "$KS" verify.txt out/*.idsig
           (cd out && sha256sum * > checksums-sha256.txt)
           cat out/checksums-sha256.txt
 
