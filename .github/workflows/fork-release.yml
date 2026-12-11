@@ -1,0 +1,159 @@
+# Fork marceloefvaz: sincroniza com o upstream, compila o debug (debuggable),
+# assina com a chave própria do fork e publica um release.
+# Os 3 forks (termux-app, termux-api, termux-widget) usam este mesmo arquivo;
+# só o bloco "Configuração do repo" muda.
+name: Fork release
+
+on:
+  schedule:
+    - cron: '0 9 * * 1' # segunda, 06:00 em Brasília
+  workflow_dispatch:
+    inputs:
+      force:
+        description: 'Publicar mesmo se a tag já existir (gera sufixo de tentativa)'
+        type: boolean
+        default: false
+  push:
+    branches: [ fork ]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: fork-release
+  cancel-in-progress: false
+
+env:
+  # SHA-256 do certificado da keystore do fork. O build falha se a assinatura não bater.
+  EXPECTED_CERT_SHA256: 5fa2c456f9720840a9a6e4a6ceaa5dea5e3cedbaeeefb88a749b4eb9e795f971
+  KEY_ALIAS: termux-fork
+  UPSTREAM_REPO: termux/termux-app
+  UPSTREAM_BRANCH: master
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout do branch fork
+        uses: actions/checkout@v6
+        with:
+          ref: fork
+          fetch-depth: 0
+
+      - name: Mesclar o upstream (reaplica os nossos commits por cima)
+        run: |
+          set -euo pipefail
+          git config user.name "fork-ci"
+          git config user.email "fork-ci@users.noreply.github.com"
+          git remote add upstream "https://github.com/$UPSTREAM_REPO.git"
+          git fetch --no-tags upstream "$UPSTREAM_BRANCH"
+          FORK_SHA="$(git rev-parse HEAD)"
+          UPSTREAM_SHA="$(git rev-parse "upstream/$UPSTREAM_BRANCH")"
+          # Falha visível em conflito: os patches precisam ser ajustados à mão.
+          git merge --no-edit "upstream/$UPSTREAM_BRANCH"
+          echo "FORK_SHA=$FORK_SHA" >> "$GITHUB_ENV"
+          echo "UPSTREAM_SHA=$UPSTREAM_SHA" >> "$GITHUB_ENV"
+
+      - name: Configuração do repo
+        run: |
+          set -euo pipefail
+          case "$GITHUB_REPOSITORY" in
+            */termux-app)
+              echo "APP=termux-app" >> "$GITHUB_ENV"
+              echo "VERSION_VAR=TERMUX_APP_VERSION_NAME" >> "$GITHUB_ENV"
+              echo "TAG_VAR=TERMUX_APK_VERSION_TAG" >> "$GITHUB_ENV"
+              echo "TERMUX_PACKAGE_VARIANT=apt-android-7" >> "$GITHUB_ENV"
+              echo "APK_SUFFIXES=_arm64-v8a.apk _universal.apk" >> "$GITHUB_ENV" ;;
+            */termux-api)
+              echo "APP=termux-api-app" >> "$GITHUB_ENV"
+              echo "VERSION_VAR=TERMUX_API_APP__BUILD__APP_VERSION_NAME" >> "$GITHUB_ENV"
+              echo "TAG_VAR=TERMUX_API_APP__BUILD__APK_VERSION_TAG" >> "$GITHUB_ENV"
+              echo "APK_SUFFIXES=.apk" >> "$GITHUB_ENV" ;;
+            */termux-widget)
+              echo "APP=termux-widget-app" >> "$GITHUB_ENV"
+              echo "VERSION_VAR=TERMUX_WIDGET_APP__BUILD__APP_VERSION_NAME" >> "$GITHUB_ENV"
+              echo "TAG_VAR=TERMUX_WIDGET_APP__BUILD__APK_VERSION_TAG" >> "$GITHUB_ENV"
+              echo "APK_SUFFIXES=.apk" >> "$GITHUB_ENV" ;;
+            *) echo "Repo não reconhecido: $GITHUB_REPOSITORY"; exit 1 ;;
+          esac
+
+      - name: Versão e tag
+        run: |
+          set -euo pipefail
+          BASE="$(grep -m1 -E '^\s+versionName "' app/build.gradle | sed -E 's/.*"([^"]+)".*/\1/')"
+          # semver: <upstream>+u<sha upstream>.f<sha fork>
+          VERSION="$BASE+u${UPSTREAM_SHA:0:7}.f${FORK_SHA:0:7}"
+          TAG="v$VERSION"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            if [ "${{ inputs.force }}" = "true" ]; then
+              VERSION="$VERSION.r${GITHUB_RUN_NUMBER}"; TAG="v$VERSION"
+            else
+              echo "Release $TAG já existe; nada a publicar."
+              echo "SKIP=1" >> "$GITHUB_ENV"
+            fi
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
+          echo "Versão: $VERSION"
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - name: Java 17
+        if: env.SKIP != '1'
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Compilar (assembleDebug, debuggable)
+        if: env.SKIP != '1'
+        run: |
+          set -euo pipefail
+          APK_TAG="$TAG.fork.debug"
+          export "$VERSION_VAR=$VERSION" "$TAG_VAR=$APK_TAG"
+          ./gradlew --no-daemon assembleDebug
+          echo "APK_TAG=$APK_TAG" >> "$GITHUB_ENV"
+
+      - name: Assinar com a chave do fork e conferir
+        if: env.SKIP != '1'
+        env:
+          KS_B64: ${{ secrets.FORK_KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.FORK_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          BT="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
+          KS="$RUNNER_TEMP/fork.p12"
+          printf '%s' "$KS_B64" | base64 -d > "$KS"
+          mkdir -p out
+          for s in $APK_SUFFIXES; do
+            IN="app/build/outputs/apk/debug/${APP}_${APK_TAG}${s}"
+            OUT="out/${APP}_${TAG}${s}"
+            test -f "$IN" || { echo "APK não encontrado: $IN"; ls app/build/outputs/apk/debug; exit 1; }
+            "$BT/apksigner" sign --ks "$KS" --ks-pass env:KS_PASS --ks-key-alias "$KEY_ALIAS" --out "$OUT" "$IN"
+            CERT="$("$BT/apksigner" verify --print-certs "$OUT" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')"
+            [ "$CERT" = "$EXPECTED_CERT_SHA256" ] || { echo "Certificado inesperado em $OUT: $CERT"; exit 1; }
+            "$BT/aapt2" dump badging "$OUT" | grep -q "application-debuggable" || { echo "$OUT não é debuggable"; exit 1; }
+            echo "OK $OUT cert=$CERT"
+          done
+          rm -f "$KS" out/*.idsig
+          (cd out && sha256sum * > checksums-sha256.txt)
+          cat out/checksums-sha256.txt
+
+      - name: Publicar release
+        if: env.SKIP != '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cat > notes.md <<NOTES
+          Build debug (debuggable) do fork, assinado com a chave própria.
+
+          - upstream: $UPSTREAM_REPO@$UPSTREAM_SHA
+          - fork (branch fork): $FORK_SHA
+          - certificado SHA-256: $EXPECTED_CERT_SHA256
+
+          \`\`\`
+          $(cat out/checksums-sha256.txt)
+          \`\`\`
+          NOTES
+          gh release create "$TAG" out/* --target "$FORK_SHA" --title "$TAG" --notes-file notes.md
