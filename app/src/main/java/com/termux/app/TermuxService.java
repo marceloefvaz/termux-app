@@ -68,7 +68,7 @@ import java.util.List;
 public final class TermuxService extends Service implements AppShell.AppShellClient, TermuxSession.TermuxSessionClient {
 
     /** This service is only bound from inside the same process and never uses IPC. */
-    class LocalBinder extends Binder {
+    public class LocalBinder extends Binder {
         public final TermuxService service = TermuxService.this;
     }
 
@@ -868,6 +868,25 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
         TermuxAppSharedPreferences preferences = TermuxAppSharedPreferences.build(this);
         if (preferences == null) return;
         preferences.setCurrentSession(terminalSession.mHandle);
+    }
+
+    /**
+     * Fork (orquestrador, {@code OrquestradorAbaReceiver}): mostra a aba cujo processo tem o pid
+     * dado e traz a TermuxActivity para a frente. Chamar na thread principal.
+     *
+     * @return {@code true} se achou a aba (viva) e a mostrou.
+     */
+    public synchronized boolean mostrarSessaoDoPid(int pid) {
+        for (TermuxSession termuxSession : mShellManager.mTermuxSessions) {
+            TerminalSession terminalSession = termuxSession.getTerminalSession();
+            if (terminalSession.getPid() != pid || !terminalSession.isRunning()) continue;
+            setCurrentStoredTerminalSession(terminalSession);
+            if (mTermuxTerminalSessionActivityClient != null)
+                mTermuxTerminalSessionActivityClient.setCurrentSession(terminalSession);
+            startTermuxActivity();
+            return true;
+        }
+        return false;
     }
 
     public synchronized boolean isTermuxSessionsEmpty() {

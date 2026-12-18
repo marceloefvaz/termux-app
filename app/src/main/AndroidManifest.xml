@@ -209,6 +209,10 @@
         <receiver
             android:name=".app.orquestrador.OrquestradorReceiver"
             android:exported="false" />
+        <!-- Fork: MOSTRAR_ABA, pedido pelo `acao` (am com o uid do próprio Termux). -->
+        <receiver
+            android:name=".app.orquestrador.OrquestradorAbaReceiver"
+            android:exported="false" />
 
         <service
             android:name=".app.RunCommandService"
