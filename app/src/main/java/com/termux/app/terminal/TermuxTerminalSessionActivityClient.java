@@ -435,13 +435,16 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
         TermuxService service = mActivity.getTermuxService();
         if (service == null) return;
 
+        // Fork (orquestrador): a aba que fechou pode não ser a atual (ex.: o `acao` mostrou a aba
+        // do PC e saiu). Nesse caso a atual continua na tela, em vez de pular para a vizinha.
+        boolean eraAtual = finishedSession == mActivity.getCurrentSession();
         int index = service.removeTermuxSession(finishedSession);
 
         int size = service.getTermuxSessionsSize();
         if (size == 0) {
             // There are no sessions to show, so finish the activity.
             mActivity.finishActivityIfNotFinishing();
-        } else {
+        } else if (eraAtual) {
             if (index >= size) {
                 index = size - 1;
             }

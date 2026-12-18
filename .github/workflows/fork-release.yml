@@ -2,6 +2,8 @@
 # assina com a chave própria do fork e publica um release.
 # Os 3 forks (termux-app, termux-api, termux-widget) usam este mesmo arquivo;
 # só o bloco "Configuração do repo" muda.
+# PR para o branch fork: compila e assina a cabeça do PR (com o upstream mesclado, como o
+# release) e entrega o APK como artefato do run, sem release.
 name: Fork release
 
 on:
@@ -14,6 +16,8 @@ on:
         type: boolean
         default: false
   push:
+    branches: [ fork ]
+  pull_request:
     branches: [ fork ]
 
 permissions:
@@ -34,10 +38,10 @@ jobs:
   release:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout do branch fork
+      - name: Checkout do branch fork (ou da cabeça do PR)
         uses: actions/checkout@v6
         with:
-          ref: fork
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || 'fork' }}
           fetch-depth: 0
 
       - name: Mesclar o upstream (reaplica os nossos commits por cima)
@@ -84,7 +88,9 @@ jobs:
           # semver: <upstream>+u<sha upstream>.f<sha fork>
           VERSION="$BASE+u${UPSTREAM_SHA:0:7}.f${FORK_SHA:0:7}"
           TAG="v$VERSION"
-          if gh release view -R "$GITHUB_REPOSITORY" "$TAG" >/dev/null 2>&1; then
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+            VERSION="$VERSION.pr${{ github.event.number }}"; TAG="v$VERSION"
+          elif gh release view -R "$GITHUB_REPOSITORY" "$TAG" >/dev/null 2>&1; then
             if [ "${{ inputs.force }}" = "true" ]; then
               VERSION="$VERSION.r${GITHUB_RUN_NUMBER}"; TAG="v$VERSION"
             else
@@ -158,8 +164,16 @@ jobs:
           (cd out && sha256sum * > checksums-sha256.txt)
           cat out/checksums-sha256.txt
 
+      - name: APK do PR como artefato (sem release)
+        if: env.SKIP != '1' && github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.APP }}_${{ env.TAG }}
+          path: out/*
+          retention-days: 30
+
       - name: Publicar release
-        if: env.SKIP != '1'
+        if: env.SKIP != '1' && github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
