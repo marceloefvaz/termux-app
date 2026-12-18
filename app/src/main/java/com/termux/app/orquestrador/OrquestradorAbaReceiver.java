@@ -13,8 +13,10 @@ import com.termux.shared.logger.Logger;
  * {@code am broadcast -a com.termux.orquestrador.MOSTRAR_ABA -n com.termux/.app.orquestrador.OrquestradorAbaReceiver --ei pid <pid>}
  * e o Termux traz para a frente a aba cujo processo tem esse pid. Receiver não exportado: só
  * o próprio app (o {@code am} roda com o uid do Termux) chega aqui.
- * Resultado do broadcast: 1 mostrou; 2 aba não existe; 3 serviço indisponível. Um APK sem
- * este receiver responde 0, e o script segue sem a ação.
+ * Resultado (1 mostrou; 2 aba não existe; 3 serviço indisponível) vai no código do broadcast e
+ * no arquivo {@code mostrar-aba} ("<resultado> <pid>"), porque o {@code am} do Termux no
+ * Android 14+ não espera o resultado. Um APK sem este receiver não grava nada, e o script
+ * segue sem a ação.
  */
 public class OrquestradorAbaReceiver extends BroadcastReceiver {
 
@@ -27,17 +29,22 @@ public class OrquestradorAbaReceiver extends BroadcastReceiver {
         int pid = intent.getIntExtra(EXTRA_PID, -1);
         if (pid <= 0) {
             Logger.logWarn(Orquestrador.LOG_TAG, "MOSTRAR_ABA ignorado: pid inválido");
-            setResultCode(2);
+            responder(2, pid);
             return;
         }
         IBinder binder = peekService(context, new Intent(context, TermuxService.class));
         if (!(binder instanceof TermuxService.LocalBinder)) {
             Logger.logWarn(Orquestrador.LOG_TAG, "MOSTRAR_ABA: serviço indisponível");
-            setResultCode(3);
+            responder(3, pid);
             return;
         }
         boolean mostrou = ((TermuxService.LocalBinder) binder).service.mostrarSessaoDoPid(pid);
         Logger.logInfo(Orquestrador.LOG_TAG, "MOSTRAR_ABA pid " + pid + (mostrou ? ": mostrada" : ": não existe"));
-        setResultCode(mostrou ? 1 : 2);
+        responder(mostrou ? 1 : 2, pid);
+    }
+
+    private void responder(int resultado, int pid) {
+        setResultCode(resultado);
+        Orquestrador.gravar(Orquestrador.ARQ_MOSTRAR_ABA, resultado + " " + pid + "\n", false);
     }
 }

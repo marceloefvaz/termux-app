@@ -28,6 +28,8 @@ public final class Orquestrador {
     public static final String SCRIPT_ACAO = DIR + "/acao";
     static final String ARQ_TOKEN = DIR + "/fcm-token";
     static final String ARQ_RECEBIDOS = DIR + "/recebidos";
+    /** Resposta do MOSTRAR_ABA ("<resultado> <pid>"): o {@code am} do Termux no Android 14+ não espera o resultado do broadcast. */
+    static final String ARQ_MOSTRAR_ABA = DIR + "/mostrar-aba";
 
     private Orquestrador() {}
 
@@ -56,7 +58,7 @@ public final class Orquestrador {
     }
 
     /** Grava com permissão 600 (só o app lê), dentro de {@link #DIR}. */
-    private static boolean gravar(String caminho, String conteudo, boolean acrescentar) {
+    static boolean gravar(String caminho, String conteudo, boolean acrescentar) {
         File arq = new File(caminho);
         File dir = arq.getParentFile();
         if (dir != null && !dir.isDirectory() && !dir.mkdirs()) {
